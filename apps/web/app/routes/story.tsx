@@ -1,7 +1,7 @@
 import { TopicLinks } from "../components/ui/TopicLinks";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { IntentLink } from "../components/ui/IntentLink";
-import { useLoaderData, useLocation } from "react-router";
+import { useLoaderData, useLocation, useNavigationType } from "react-router";
 import type { Route } from "./+types/story";
 import { storyCacheSeconds } from "@aihot/contracts/http-cache";
 import { STORY_INDEX_MIN_SOURCES, type StoryDetail, type StoryReportView } from "@aihot/contracts/site";
@@ -15,22 +15,21 @@ import { breadcrumbLd, pageMeta, storyArticleLd, storyLd, titled, titleCacheSeco
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { byBeijingDay, formatCount, monthDay, monthDayTime, relativeTime } from "../lib/format";
 import { useCurrentSection, useHeightTween, useSwapped } from "../lib/motion";
+import { storyReading } from "../features/hot/ranking";
 import { HeatChart } from "../features/story/HeatChart";
 import { sessionCache } from "../lib/session-cache";
 import { isReload } from "../lib/restore";
 import { Badge, SelectedBadge } from "../components/ui/Badge";
 import { PillTabs } from "../components/ui/Tabs";
 import { Select } from "../components/ui/Controls";
-import { IconCalendar, IconChevronRight, IconClock, IconDoc, IconImage, IconShare, IconUsers } from "../components/icons";
+import { IconCalendar, IconChevronRight, IconClock, IconDoc, IconUsers } from "../components/icons";
 import { BackLink } from "../components/shell/BackLink";
-import { Toast, useToast } from "../components/ui/Toast";
-import { usePoster } from "../components/ui/usePoster";
-import { shareOrCopy } from "../lib/share";
-import { BarButton, PhoneBar } from "../components/shell/PhoneBar";
+import { ShareButton } from "../components/ui/ShareButton";
+import { PhoneBar } from "../components/shell/PhoneBar";
 import { hotInNav, navUp } from "../components/shell/nav";
 import type { Screen } from "../components/shell/screens";
 import { Link } from "../lib/link";
-import { apiIn, L, localeOf, localizePath, translator, useLocale, useT } from "../lib/i18n";
+import { apiIn, L, localeOf, localizePath, ogPath, translator, useLocale, useT } from "../lib/i18n";
 
 // Stories are reached from the hot board, as long as the site shows it.
 const UP = navUp("/hot");
@@ -177,13 +176,13 @@ export default function StoryPage() {
   const t = useT();
   const locale = useLocale();
   const { story } = useLoaderData<typeof loader>();
-  const [toast, notify] = useToast();
-  const { openPoster, poster } = usePoster("story", story.publicId, story.title);
-  const share = () => void shareOrCopy({ title: story.title, path: `/story/${story.publicId}` }, locale, notify);
-  const shareLabel = t("分享", "Share");
-  const posterLabel = t("生成分享海报", "Share as image");
-  const action = "press inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-ui-caption-lg font-medium transition-colors touch:h-11";
-  const entry = useLocation().key;
+  const share = {
+    title: story.title,
+    path: `/story/${story.publicId}`,
+    poster: ogPath(`/og/stories/posters/${story.publicId}.png`, locale),
+  };
+  const { key: entry, state } = useLocation();
+  const { rank, rankingHeat } = storyReading(story, useNavigationType() === "PUSH" ? state : null);
   const [filter, setFilter] = useState<Filter>(() => viewCache.peek(entry)?.filter ?? "all");
   const [order, setOrder] = useState<Order>(() => viewCache.peek(entry)?.order ?? "desc");
   // A document the browser reloaded on back/forward gets the view back after hydration.
@@ -200,7 +199,7 @@ export default function StoryPage() {
   }, [entry, filter, order]);
   const status = STATUS[story.status];
   // A settled story nobody watched (history pages) has no heat to explain or chart.
-  const observed = story.status !== "settled" || story.heat.length > 0 || story.whyHot.participants48h > 0 || story.whyHot.rank !== null;
+  const observed = story.status !== "settled" || story.heat.length > 0 || story.whyHot.participants48h > 0 || rank !== null;
   const sections = observed ? [SECTIONS.overview, SECTIONS.reports, SECTIONS.heat] : [SECTIONS.overview, SECTIONS.reports];
   const [reading, goSection] = useCurrentSection(sections);
   const counts = {
@@ -247,12 +246,7 @@ export default function StoryPage() {
   };
   return (
     <div className="mx-auto max-w-[var(--page-max-reading)] pb-10">
-      <PhoneBar back={{ to: UP.to, label: UP.back }} title={story.title} actions={
-        <>
-          <BarButton label={posterLabel} onClick={openPoster} aria-haspopup="dialog"><IconImage size={20} /></BarButton>
-          <BarButton label={shareLabel} onClick={share}><IconShare size={20} /></BarButton>
-        </>
-      } />
+      <PhoneBar back={{ to: UP.to, label: UP.back }} title={story.title} actions={<ShareButton {...share} iconOnly />} />
       <div className="hidden items-center justify-between pb-5 pt-4 lg:flex">
         <nav aria-label={t("位置", "Breadcrumb")} className="flex items-center gap-2.5 text-ui-caption text-ink-4">
           <BackLink
@@ -265,14 +259,7 @@ export default function StoryPage() {
           <span className="h-3 w-px bg-line-strong" aria-hidden="true" />
           <IntentLink viewTransition to="/stories" className="transition-colors hover:text-accent">{t("事件档案", "Stories archive")}</IntentLink>
         </nav>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={openPoster} aria-label={posterLabel} aria-haspopup="dialog" className={`${action} text-ink-3 hover:bg-bg-sunk hover:text-ink`}>
-            <IconImage size={16} />{t("分享海报", "Share as image")}
-          </button>
-          <button type="button" onClick={share} className={`${action} border border-line-strong bg-surface text-ink-2 hover:border-ink-4 hover:text-ink`}>
-            <IconShare size={16} />{shareLabel}
-          </button>
-        </div>
+        <ShareButton {...share} />
       </div>
 
       <header className="max-w-[960px] pt-3 lg:pt-0">
@@ -442,7 +429,7 @@ export default function StoryPage() {
 
           {observed && (
             <Panel id={SECTIONS.heat} title={t("本事件热度走势", "Heat over time")} className="order-5">
-              <HeatChart points={story.heat} />
+              <HeatChart points={story.heat} rankingHeat={rankingHeat} />
             </Panel>
           )}
 
@@ -483,11 +470,11 @@ export default function StoryPage() {
               {!story.whyHot.observationComplete && <p className="mt-2 text-ui-caption leading-relaxed text-ink-4">{t("部分来源近期更新不完整，实际讨论范围可能更大。", "Some sources haven't updated fully recently, so the actual discussion may be larger.")}</p>}
               <p className="mt-2 text-ui-caption text-ink-4">
                 <span className="num">{story.whyHot.recentReports24h}</span>{t(" 篇近期报道", story.whyHot.recentReports24h === 1 ? " recent report" : " recent reports")}
-                {story.whyHot.rank && hotInNav && (
+                {rank && hotInNav && (
                   <>
                     <span className="mx-1">·</span>
                     <Link to="/hot" className="text-accent hover:underline">
-                      {t(<>热点榜第 {story.whyHot.rank} 名</>, <>No. {story.whyHot.rank} on Trending</>)}
+                      {t(<>热点榜第 {rank} 名</>, <>No. {rank} on Trending</>)}
                     </Link>
                   </>
                 )}
@@ -545,8 +532,6 @@ export default function StoryPage() {
           </RailCard>
         </aside>
       </div>
-      <Toast text={toast} />
-      {poster}
     </div>
   );
 }

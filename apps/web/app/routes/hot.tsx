@@ -12,7 +12,9 @@ import { archiveLd, breadcrumbLd, pageMeta } from "../lib/seo";
 import { formatCount, monthDay, monthDayTime } from "../lib/format";
 import { Badge } from "../components/ui/Badge";
 import { EmptyState } from "../components/ui/Page";
+import { ShareButton } from "../components/ui/ShareButton";
 import { IconChevronDown, IconInfo } from "../components/icons";
+import { hotLinkState } from "../features/hot/ranking";
 import { Sparkline } from "../features/hot/Sparkline";
 import { Faces } from "../features/hot/Faces";
 import { Delta } from "../features/hot/Delta";
@@ -118,8 +120,9 @@ function Badges({ e }: { e: HotEntryView }) {
 
 /** The whole card opens the event; the title carries the link and stretches over the card. */
 function StoryLink({ e }: { e: HotEntryView }) {
+  const { hot } = useLoaderData<typeof loader>();
   return (
-    <IntentLink viewTransition to={`/story/${e.story.publicId}`} className="transition-colors after:absolute after:inset-0 after:content-[''] group-hover:text-accent">
+    <IntentLink viewTransition to={`/story/${e.story.publicId}`} state={hotLinkState(e.story.publicId, e.rank, e.heat, hot.computedAt)} className="transition-colors after:absolute after:inset-0 after:content-[''] group-hover:text-accent">
       {e.story.title}
     </IntentLink>
   );
@@ -138,16 +141,16 @@ function HeatPanel({ e }: { e: HotEntryView }) {
   return (
     <div className="order-first flex aspect-[2/1] flex-col rounded-panel bg-accent-softer p-4 ring-1 ring-inset ring-line-soft xl:order-none xl:aspect-[16/10] dark:bg-accent-soft">
       <div className="flex items-baseline justify-between text-ui-caption-md text-ink-4">
-        <span className="font-semibold text-ink-3">{t("24 小时热度", "24-hour heat")}</span>
+        <span className="font-semibold text-ink-3">{t("24 小时整点热度", "Hourly heat · 24h")}</span>
         <span>
           {t("峰值 ", "Peak ")}<span className="mono text-ink-2">{num(Math.round(peak), locale)}</span>
-          {peakAt >= 0 && <span> · {peakAt === e.spark.length - 1 ? t("当前", "now") : t(`${e.spark.length - 1 - peakAt} 小时前`, `${e.spark.length - 1 - peakAt}h ago`)}</span>}
+          {peakAt >= 0 && <span> · {peakAt === e.spark.length - 1 ? t("最近整点", "latest hour") : t(`${e.spark.length - 1 - peakAt} 小时前`, `${e.spark.length - 1 - peakAt}h ago`)}</span>}
         </span>
       </div>
       <Sparkline values={e.spark} className="mt-3 min-h-0 w-full flex-1" />
       <div className="mt-2 flex justify-between text-ui-caption-sm text-ink-4">
         <span>{t("24 小时前", "24h ago")}</span>
-        <span>{t("现在", "Now")}</span>
+        <span>{t("最近整点", "Latest hour")}</span>
       </div>
     </div>
   );
@@ -295,18 +298,29 @@ function showMethod() {
 
 export default function HotPage() {
   const t = useT();
+  const locale = useLocale();
   const { hot } = useLoaderData<typeof loader>();
   const [lead, ...rest] = hot.entries;
   const runners = rest.slice(0, 2);
   const others = rest.slice(2);
+  const title = t(withSubject("热点榜"), `Trending in ${SITE.subject}`);
+  const share = {
+    title, path: "/hot",
+    linkHint: t("打开最新榜单", "Opens the live ranking"),
+    posterHint: t("保存当前排名和更新时间", "Current ranking and update time"),
+    poster: hot.computedAt ? async () => (await import("../features/hot/poster")).hotPoster(hot, locale, title) : undefined,
+  };
   return (
     <div className="pb-10">
       <PhoneBar
         title={t("热点", "Trending")}
         actions={
-          <button type="button" onClick={showMethod} className="flex h-11 items-center gap-1 px-3 text-ui-body-sm text-accent active:opacity-50">
-            <IconInfo size={17} />{t(" 怎么算", " How it works")}
-          </button>
+          <>
+            <button type="button" onClick={showMethod} className="flex h-11 min-w-11 items-center justify-center gap-1 whitespace-nowrap px-2 text-ui-body-sm text-accent active:opacity-50">
+              <IconInfo size={17} /><span className={t("", "max-[439px]:sr-only")}>{t("怎么算", "How it works")}</span>
+            </button>
+            {lead && <ShareButton {...share} iconOnly />}
+          </>
         }
       />
       <header className="pb-3 pt-0.5 lg:flex lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-6 lg:gap-y-2 lg:pb-5 lg:pt-1">
@@ -315,7 +329,7 @@ export default function HotPage() {
             <span className="live-dot" aria-hidden="true" />
             {t("实时热度", "Live")}
           </div>
-          <h1 data-page-title="" className="text-ui-title-5 font-bold leading-[1.25] tracking-[-0.01em] text-ink lg:mt-1.5 lg:text-ui-title-2 lg:leading-[1.3]">{t(withSubject("热点榜"), `Trending in ${SITE.subject}`)}</h1>
+          <h1 data-page-title="" className="text-ui-title-5 font-bold leading-[1.25] tracking-[-0.01em] text-ink lg:mt-1.5 lg:text-ui-title-2 lg:leading-[1.3]">{title}</h1>
           <p className="mt-1 text-ui-caption-lg leading-relaxed text-ink-4 lg:mt-1.5 lg:text-ui-label-lg lg:text-ink-3">
             {t(
               <>过去 {hot.windowHours}{` 小时，${withSubject("圈")}讨论最多的 `}{hot.entries.length || 10} 件事</>,
@@ -329,11 +343,12 @@ export default function HotPage() {
             )}
           </p>
         </div>
-        {hot.computedAt && (
-          <p className="hidden text-ui-caption text-ink-4 lg:block">
+        <div className="hidden flex-col items-end gap-2 lg:flex">
+          {lead && <ShareButton {...share} />}
+          {hot.computedAt && <p className="text-ui-caption text-ink-4">
             {t(<><span className="num">{monthDayTime(hot.computedAt)}</span> 更新 · 按讨论热度排序</>, <>Updated <span className="num">{monthDayTime(hot.computedAt, "en")}</span> GMT+8 · Ranked by heat</>)}
-          </p>
-        )}
+          </p>}
+        </div>
       </header>
 
       {!lead ? (
@@ -390,8 +405,8 @@ export default function HotPage() {
           </p>
           <p>
             {t(
-              "榜单只看过去 48 小时。走势只拿同一批一直在看的来源比较，反映的是我们看得到的范围，不代表全网人数；没有可比的历史时，不画走势线。",
-              "The list covers the last 48 hours. Trend lines only compare sources we've tracked continuously, so they reflect our coverage rather than everyone online. When there isn't enough comparable history, no trend line is shown.",
+              "榜单统计过去 48 小时的讨论。热度指数随榜单更新，走势按整点记录。我们只统计能追踪到的讨论，没有可比的历史数据时不画走势线。",
+              "The list covers the last 48 hours. The heat index updates with the ranking. Trends use hourly readings and reflect the discussions we can track. We only show a trend line when comparable history is available.",
             )}
           </p>
           <p>
