@@ -34,10 +34,11 @@ before(async () => {
       })),
     };
     if (path === "/topics/example") {
-      const event = { title: "First public release", date: "2026-01", stage: "Launch", major: true, links: [] };
+      const first = { title: "First public release", date: "2026-01", stage: "Launch", major: true, links: [] };
+      const last = { title: "Latest milestone", date: "2026-03", stage: "Launch", links: [] };
       return {
-        topic: { name: "Example", slug: "example", group: "company", history: { name: "Example", type: "company", aliases: [], first: event, last: event }, total: 1 },
-        history: { intro: "About Example", related: [], events: [event] },
+        topic: { name: "Example", slug: "example", group: "company", history: { name: "Example", type: "company", aliases: [], first, last }, total: 1 },
+        history: { intro: "About Example", related: [], events: [first, last] },
         items: [feedItem({ id: "entry", title: "A new release" })], modules: {}, page: 1, pageCount: 1, pageSize: 20,
       };
     }
@@ -48,11 +49,12 @@ before(async () => {
     const key = issues[kind];
     const index = [{ key, issueNumber: 3 }];
     if (match[2]!.startsWith("navigation/")) return { items: index };
+    const paragraph = "Headline. A complete detail. " + "Extra context ".repeat(50) + "ends here.";
     const items = ["Headline", "Withdrawn", "Another highlight"].map((title, i) => ({
-      itemId: String(i), title, available: i !== 1, sourceName: "Source", sourceUrl: "https://example.org",
+      itemId: String(i), title, available: i !== 1, sourceName: "Source", sourceUrl: "https://example.org", summary: i === 0 ? paragraph : null,
     }));
     const report = {
-      ...index[0], kind, title: "Issue", generatedAt: FIXTURE_AT, leadItemId: "0", lead: { title: "Headline", leadParagraph: "Lead" },
+      ...index[0], kind, title: "Issue", generatedAt: FIXTURE_AT, leadItemId: "0", lead: { title: "Headline", leadParagraph: paragraph },
       highlights: items, sections: [{ label: "News", items }], flashes: [], metrics: {}, readingMinutes: 1, mentions: [],
     };
     return match[2] === "latest-page" ? { report, index } : report;
@@ -142,7 +144,8 @@ test("hot poster preserves all ten titles and the time of the ranking without ex
   const lines = await check(page, "/hot?ref=home#hot-method", "/hot", true);
   assert.deepEqual(lines.filter(s => s.startsWith("热点事件")), Array.from({ length: 10 }, (_, i) => `热点事件 ${i + 1}`));
   assert.match(lines.join(" "), /2026-10-04 +16:00/);
-  assert.doesNotMatch(lines.join(" "), /123,?456/);
+  assert.doesNotMatch(lines.join(" "), /123,?456|点进事件/);
+  assert.ok(lines.includes("扫码查看最新热点榜"));
 });
 
 for (const [kind, key] of Object.entries(issues)) {
@@ -152,8 +155,19 @@ for (const [kind, key] of Object.entries(issues)) {
     const path = (kind === "weekly" && ENGLISH ? "/en/" : "/") + kind;
     const lines = await check(page, (kind === "monthly" ? path + "/" + key : path) + "?ref=home", path + "/" + key, false);
     assert.deepEqual(lines.filter(s => ["Headline", "Withdrawn", "Another highlight"].includes(s)), ["Headline", "Another highlight"]);
+    assert.ok(lines.includes("A complete detail."));
+    assert.doesNotMatch(lines.join(" "), /Headline\.|Extra context|…/);
   });
 }
+
+test("the topic poster puts the latest milestone first, matching the default timeline", async t => {
+  const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+  t.after(() => page.close());
+  const path = "/topics/example";
+  const lines = await check(page, path, path, false);
+  assert.doesNotMatch(lines.join(" "), /共 1 条精选/);
+  assert.deepEqual(lines.filter(s => ["Latest milestone", "First public release"].includes(s)), ["Latest milestone", "First public release"]);
+});
 
 test("the topic preserves its public tab without copying the query or showing timeline items in the archive poster", async t => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -161,5 +175,6 @@ test("the topic preserves its public tab without copying the query or showing ti
   const path = (ENGLISH ? "/en" : "") + "/topics/example";
   const lines = await check(page, path + "?q=private#archive", path + "#archive", true);
   assert.ok(lines.includes("A new release"));
+  assert.match(lines.join(" "), ENGLISH ? /1 top pick/ : /共 1 条精选/);
   assert.ok(!lines.includes("First public release"));
 });

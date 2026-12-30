@@ -1,8 +1,8 @@
 import { useLoaderData } from "react-router";
 import type { Route } from "./+types/hot";
 import { IntentLink } from "../components/ui/IntentLink";
-import type { HotEntryView, HotResponse } from "@aihot/contracts/site";
-import { beijingDate } from "@aihot/contracts/time";
+import type { HeatPoint, HotEntryView, HotResponse } from "@aihot/contracts/site";
+import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { shortAddresses } from "@aihot/contracts/addresses";
 import { SEO_TITLES, SITE, subjectAfter, withSubject } from "@aihot/site";
 import { ENGLISH } from "@aihot/contracts/english";
@@ -66,10 +66,9 @@ export function meta({ loaderData, location }: Route.MetaArgs) {
   });
 }
 
-const BADGES: Record<HotEntryView["badges"][number], { label: Phrase; tone: "hot" | "accent" | "amber"; hint: Phrase }> = {
+const BADGES: Record<Exclude<HotEntryView["badges"][number], "rising">, { label: Phrase; tone: "hot" | "accent"; hint: Phrase }> = {
   surge: { label: L("爆", "Surging"), tone: "hot", hint: L("讨论快速增加", "Discussion is growing fast") },
   new: { label: L("新", "Just in"), tone: "accent", hint: L("首报 6 小时内", "First reported in the last 6 hours") },
-  rising: { label: L("发酵中", "Heating up"), tone: "amber", hint: L("讨论仍在增加", "Discussion is still growing") },
 };
 
 const RANK_COLOR = ["text-rank-1", "text-rank-2", "text-rank-3"];
@@ -85,8 +84,7 @@ function Voices({ e }: { e: HotEntryView }) {
   const others = e.sourceCount - names.length;
   return (
     <span className="min-w-0 text-ui-caption-lg leading-snug text-ink-4">
-      {/* Lines break between the phrases, never inside one. */}
-      <span className="whitespace-nowrap">
+      <span className="wrap-anywhere">
         {t(
           <>
             {names.length > 0 && <span className="text-ink-3">{names.join("、")}</span>}
@@ -102,6 +100,7 @@ function Voices({ e }: { e: HotEntryView }) {
         )}
       </span>
       <span className="mx-1.5 text-line-strong">·</span>
+      <wbr />
       <span className="whitespace-nowrap">
         <span className="num">{num(e.participantCount, locale)}</span>{t(" 位参与者", e.participantCount === 1 ? " participant" : " participants")}
       </span>
@@ -109,20 +108,26 @@ function Voices({ e }: { e: HotEntryView }) {
   );
 }
 
-function Badges({ e }: { e: HotEntryView }) {
+function Badges({ e, inline = false }: { e: HotEntryView; inline?: boolean }) {
   const t = useT();
-  return e.badges.map((b) => (
-    <Badge key={b} tone={BADGES[b].tone} title={t(BADGES[b].hint)}>
-      {t(BADGES[b].label)}
-    </Badge>
-  ));
+  const badges = e.badges.filter((b) => b !== "rising");
+  if (!badges.length) return null;
+  return (
+    <span className={inline ? "ml-2 inline-flex translate-y-[-2px] gap-1 align-middle" : "inline-flex gap-2.5"}>
+      {badges.map((b) => (
+        <Badge key={b} tone={BADGES[b].tone} title={t(BADGES[b].hint)}>
+          {t(BADGES[b].label)}
+        </Badge>
+      ))}
+    </span>
+  );
 }
 
 /** The whole card opens the event; the title carries the link and stretches over the card. */
 function StoryLink({ e }: { e: HotEntryView }) {
   const { hot } = useLoaderData<typeof loader>();
   return (
-    <IntentLink viewTransition to={`/story/${e.story.publicId}`} state={hotLinkState(e.story.publicId, e.rank, e.heat, hot.computedAt)} className="transition-colors after:absolute after:inset-0 after:content-[''] group-hover:text-accent">
+    <IntentLink viewTransition to={`/story/${e.story.publicId}`} state={hotLinkState(e.story.publicId, e.rank, e.heat, hot.computedAt, e.participantCount, e.heatHistory)} className="transition-colors after:absolute after:inset-0 after:content-[''] group-hover:text-accent">
       {e.story.title}
     </IntentLink>
   );
@@ -130,27 +135,25 @@ function StoryLink({ e }: { e: HotEntryView }) {
 
 /**
  * The lead card's picture slot when the story has no picture of its own: its day of heat, drawn large
- * on a faint wash, with where it peaked. Without enough comparable hours the text takes the width.
+ * on a faint wash, with where it peaked. Without enough observations the text takes the width.
  */
-function HeatPanel({ e }: { e: HotEntryView }) {
+function HeatPanel({ points }: { points: HeatPoint[] }) {
   const t = useT();
   const locale = useLocale();
-  const seen = e.spark.filter((v): v is number => v !== null);
-  const peak = Math.max(...seen);
-  const peakAt = e.spark.findIndex((v) => v === peak);
+  const peak = points.reduce((a, b) => b.heat > a.heat ? b : a);
   return (
     <div className="order-first flex aspect-[2/1] flex-col rounded-panel bg-accent-softer p-4 ring-1 ring-inset ring-line-soft xl:order-none xl:aspect-[16/10] dark:bg-accent-soft">
-      <div className="flex items-baseline justify-between text-ui-caption-md text-ink-4">
-        <span className="font-semibold text-ink-3">{t("24 小时整点热度", "Hourly heat · 24h")}</span>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-ui-caption-md text-ink-4">
+        <span className="font-semibold text-ink-3">{t("近 24 小时热度", "Heat · 24h")}</span>
         <span>
-          {t("峰值 ", "Peak ")}<span className="mono text-ink-2">{num(Math.round(peak), locale)}</span>
-          {peakAt >= 0 && <span> · {peakAt === e.spark.length - 1 ? t("最近整点", "latest hour") : t(`${e.spark.length - 1 - peakAt} 小时前`, `${e.spark.length - 1 - peakAt}h ago`)}</span>}
+          {t("峰值 ", "Peak ")}<span className="mono text-ink-2">{num(Math.round(peak.heat), locale)}</span>
+          {" · "}<time dateTime={peak.hour}>{beijingTime(peak.hour)}</time>
         </span>
       </div>
-      <Sparkline values={e.spark} className="mt-3 min-h-0 w-full flex-1" />
+      <Sparkline points={points} className="mt-3 min-h-0 w-full flex-1" />
       <div className="mt-2 flex justify-between text-ui-caption-sm text-ink-4">
-        <span>{t("24 小时前", "24h ago")}</span>
-        <span>{t("最近整点", "Latest hour")}</span>
+        <span>{monthDayTime(points[0]!.hour, locale)}</span>
+        <span>{monthDayTime(points.at(-1)!.hour, locale)}</span>
       </div>
     </div>
   );
@@ -170,7 +173,7 @@ function RankLine({ e }: { e: HotEntryView }) {
 function Lead({ e }: { e: HotEntryView }) {
   const t = useT();
   const locale = useLocale();
-  const panel = !e.cover && e.spark.filter((v) => v !== null).length >= 3;
+  const panel = !e.cover && e.heatHistory && e.heatHistory.length >= 2 ? e.heatHistory : null;
   return (
     <article className="card card-hover group relative flex flex-col overflow-hidden p-5 sm:p-6">
       <RankLine e={e} />
@@ -186,7 +189,7 @@ function Lead({ e }: { e: HotEntryView }) {
             <Picture src={e.cover.url} srcSet={e.cover.srcSet} sizes="(min-width: 1280px) calc(28vw - 96px), (min-width: 1024px) calc(58vw - 180px), (min-width: 640px) 568px, calc(100vw - 74px)" width={e.cover.width ?? undefined} height={e.cover.height ?? undefined} alt="" loading="eager" fetchPriority="high" decoding="async" className="aspect-[16/9] size-full object-cover transition-transform duration-(--dur-move) group-hover:scale-[1.02] xl:aspect-[16/10]" />
           </div>
         ) : (
-          panel && <HeatPanel e={e} />
+          panel && <HeatPanel points={panel} />
         )}
       </div>
       {/* Side by side while the card is wide enough; on a narrow card the day of heat and the index
@@ -206,7 +209,7 @@ function Lead({ e }: { e: HotEntryView }) {
           </div>
         </div>
         <div className="flex w-full shrink-0 items-end justify-between gap-5 sm:ml-auto sm:w-auto sm:justify-end">
-          {!panel && <Sparkline values={e.spark} className="h-10 w-[140px]" />}
+          {!panel && <Sparkline points={e.heatHistory} className="h-10 w-[140px]" />}
           <div className="text-right">
             <div className="mono text-ui-display-1 font-semibold leading-none tracking-[-0.03em] text-ink">{num(Math.round(e.heat), locale)}</div>
             <div className="mt-1 text-ui-caption-md text-ink-4">{t("热度指数", "Heat index")}</div>
@@ -237,7 +240,7 @@ function Runner({ e }: { e: HotEntryView }) {
           </span>
         </div>
         <div className="ml-auto flex items-end gap-3">
-          <Sparkline values={e.spark} className="h-7 w-[92px]" />
+          <Sparkline points={e.heatHistory} className="h-7 w-[92px]" />
           <span className="mono text-ui-heading-lg font-semibold leading-none tracking-[-0.02em] text-ink">{num(Math.round(e.heat), locale)}</span>
         </div>
       </div>
@@ -257,11 +260,7 @@ function Row({ e }: { e: HotEntryView }) {
       <div className="min-w-0">
         <h3 className="text-ui-body font-[650] leading-[1.55] text-ink">
           <StoryLink e={e} />
-          {e.badges.length > 0 && (
-            <span className="ml-2 inline-flex translate-y-[-2px] gap-1 align-middle">
-              <Badges e={e} />
-            </span>
-          )}
+          <Badges e={e} inline />
         </h3>
         {e.summary && <p className="mt-0.5 line-clamp-2 text-ui-label leading-[1.65] text-ink-4 wide:line-clamp-1">{shortAddresses(e.summary)}</p>}
         <div className="mt-2 flex items-center gap-2.5 wide:hidden">
@@ -278,7 +277,7 @@ function Row({ e }: { e: HotEntryView }) {
       <div className="hidden items-center gap-2.5 wide:flex">
         <Faces participants={e.participants} total={e.participantCount} size={20} />
       </div>
-      <Sparkline values={e.spark} className="hidden h-7 w-[104px] wide:block" />
+      <Sparkline points={e.heatHistory} className="hidden h-7 w-[104px] wide:block" />
       <div className="hidden flex-col items-end gap-1 wide:flex">
         <span className="mono text-ui-heading font-semibold leading-none tracking-[-0.02em] text-ink">{num(Math.round(e.heat), locale)}</span>
         <Delta trend={e.trend} pct={e.trendPct} />
@@ -390,11 +389,7 @@ export default function HotPage() {
         <summary className="flex items-center gap-1.5 py-1 transition-colors hover:text-ink-2">
           <IconInfo size={15} />
           {t("热度是怎么算的？", "How is heat calculated?")}
-          <span className="ml-auto inline-flex items-center gap-0.5">
-            <span className="while-closed group-open/method:hidden">{t("了解榜单", "Learn more")}</span>
-            <span className="while-open hidden group-open/method:inline">{t("收起", "Hide")}</span>
-            <IconChevronDown size={13} className="turn group-open/method:rotate-180" />
-          </span>
+          <IconChevronDown size={13} className="turn ml-auto group-open/method:rotate-180" />
         </summary>
         <div className="max-w-[760px] space-y-2 pb-2 pl-[21px] pt-2 leading-[1.75] text-ink-3">
           <p>
@@ -405,8 +400,8 @@ export default function HotPage() {
           </p>
           <p>
             {t(
-              "榜单统计过去 48 小时的讨论。热度指数随榜单更新，走势按整点记录。我们只统计能追踪到的讨论，没有可比的历史数据时不画走势线。",
-              "The list covers the last 48 hours. The heat index updates with the ranking. Trends use hourly readings and reflect the discussions we can track. We only show a trend line when comparable history is available.",
+              "榜单统计过去 48 小时的讨论。无论是否上榜，活跃事件的热度每 5 分钟记录一次。榜单展示近 24 小时的走势，点进事件最多可回看 7 天。",
+              "Rankings reflect the past 48 hours of discussion. We record heat every 5 minutes for all active stories, including those outside the top 10. The charts here show the last 24 hours. Open a story to see up to 7 days.",
             )}
           </p>
           <p>

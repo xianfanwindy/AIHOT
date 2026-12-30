@@ -13,14 +13,13 @@ function hrefOf(e: HotStripEntry): string {
   return e.storyPublicId ? `/story/${e.storyPublicId}` : e.itemId ? `/items/${e.itemId}` : "/hot";
 }
 
-/** Where the heat is heading, as a small arrow (a "新" mark for a story new to the ranking). */
+/** Only show a trend when a six-hour comparison is available. */
 function TrendMark({ trend }: { trend: HotStripEntry["trend"] }) {
   const t = useT();
-  if (trend === "up") return <IconTrendUp size={14} strokeWidth={2.2} className="text-hot" aria-label={t("热度上升", "Rising")} />;
-  if (trend === "down") return <IconTrendDown size={14} strokeWidth={2.2} className="text-ink-4" aria-label={t("热度回落", "Cooling")} />;
-  if (trend === "new") return <span className="rounded-full bg-accent-soft px-1.5 text-ui-micro-8 font-semibold leading-4 text-accent">{t("新", "New")}</span>;
-  if (trend === "unknown") return null; // sources behind on collection: no comparison to show
-  return <IconMinus size={14} strokeWidth={2.2} className="text-ink-4" aria-label={t("热度持平", "Steady")} />;
+  if (trend === "up") return <IconTrendUp size={14} strokeWidth={2.2} role="img" aria-hidden={false} className="text-hot" aria-label={t("热度上升", "Rising")} />;
+  if (trend === "down") return <IconTrendDown size={14} strokeWidth={2.2} role="img" aria-hidden={false} className="text-ink-4" aria-label={t("热度回落", "Cooling")} />;
+  if (trend === "flat") return <IconMinus size={14} strokeWidth={2.2} role="img" aria-hidden={false} className="text-ink-4" aria-label={t("热度变化不超过 10%", "Heat changed by 10% or less")} />;
+  return null;
 }
 
 /**
@@ -52,7 +51,7 @@ export function HotTopics({ entries }: { entries: HotStripEntry[] }) {
           <li key={e.storyPublicId ?? e.itemId ?? e.rank} className={i >= 3 ? "max-sm:hidden" : undefined}>
             <Link viewTransition
               to={hrefOf(e)}
-              state={hotLinkState(e.storyPublicId, e.rank, e.heat, e.computedAt)}
+              state={hotLinkState(e.storyPublicId, e.rank, e.heat, e.computedAt, e.participantCount, e.heatHistory)}
               className="group -mx-2 grid min-h-11 sm:min-h-0 touch:min-h-11 grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-x-3 rounded-tile px-2 py-1.5 transition-colors hover:bg-bg-sunk/70 active:bg-bg-sunk sm:grid-cols-[20px_minmax(0,1fr)_120px_64px_20px] sm:gap-x-4 sm:py-2 dark:hover:bg-bg-muted/40"
             >
               <span className={`num text-center leading-none ${RANK_COLOR[i] ?? "text-ui-body-sm font-bold text-rank-rest"}`}>{e.rank}</span>
